@@ -1,16 +1,7 @@
-# ============================================================
-#  一键编译 VersionSpoof.dylib —— 不需要电脑
-# ============================================================
-
-name: Build VersionSpoof
-
-on:
-  workflow_dispatch:
-  push:
-
+on: [push, workflow_dispatch]
 jobs:
-  build:
-    runs-on: macos-14
+  b:
+    runs-on: macos-15
     steps:
       - name: 写入源码
         run: |
@@ -18,8 +9,8 @@ jobs:
           #import <Foundation/Foundation.h>
           #import <objc/runtime.h>
 
-          static NSString *const kFakeShortVersion = @"9.9.9";   // 改这里：显示版本
-          static NSString *const kFakeBuildVersion = @"999";     // 改这里：构建号
+          static NSString *const kFakeShortVersion = @"9.9.9";
+          static NSString *const kFakeBuildVersion = @"999";
 
           static IMP gOrigInfoDictionary = NULL;
           static IMP gOrigObjectForKey = NULL;
@@ -59,7 +50,7 @@ jobs:
 
           __attribute__((constructor))
           static void VS_InstallHooks(void) {
-              Class cls = [NSClassFromString(@"NSBundle") class];
+              Class cls = [NSBundle class];
               Method m1 = class_getInstanceMethod(cls, @selector(infoDictionary));
               if (m1) {
                   gOrigInfoDictionary = method_setImplementation(m1, (IMP)VS_infoDictionary);
