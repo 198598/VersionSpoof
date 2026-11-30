@@ -1,0 +1,94 @@
+# ============================================================
+#  一键编译 VersionSpoof.dylib —— 不需要电脑
+# ============================================================
+
+name: Build VersionSpoof
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: 写入源码
+        run: |
+          cat > VersionSpoof.m <<'OBJC'
+          #import <Foundation/Foundation.h>
+          #import <objc/runtime.h>
+
+          static NSString *const kFakeShortVersion = @"9.9.9";   // 改这里：显示版本
+          static NSString *const kFakeBuildVersion = @"999";     // 改这里：构建号
+
+          static IMP gOrigInfoDictionary = NULL;
+          static IMP gOrigObjectForKey = NULL;
+
+          static NSBundle *VS_MainBundle(void) {
+              static NSBundle *bundle = nil;
+              static BOOL resolving = NO;
+              if (bundle) return bundle;
+              if (resolving) return nil;
+              resolving = YES;
+              bundle = [NSBundle mainBundle];
+              resolving = NO;
+              return bundle;
+          }
+
+          static NSDictionary *VS_SpoofDictionary(NSDictionary *dict) {
+              if (dict == nil) return nil;
+              NSMutableDictionary *m = [dict mutableCopy];
+              m[@"CFBundleShortVersionString"] = kFakeShortVersion;
+              m[@"CFBundleVersion"] = kFakeBuildVersion;
+              return m;
+          }
+
+          static NSDictionary *VS_infoDictionary(NSBundle *self, SEL _cmd) {
+              NSDictionary *dict = ((NSDictionary *(*)(id, SEL))gOrigInfoDictionary)(self, _cmd);
+              if (self != VS_MainBundle()) return dict;
+              return VS_SpoofDictionary(dict);
+          }
+
+          static id VS_objectForInfoDictionaryKey(NSBundle *self, SEL _cmd, NSString *key) {
+              if (self == VS_MainBundle()) {
+                  if ([key isEqualToString:@"CFBundleShortVersionString"]) return kFakeShortVersion;
+                  if ([key isEqualToString:@"CFBundleVersion"]) return kFakeBuildVersion;
+              }
+              return ((id (*)(id, SEL, NSString *))gOrigObjectForKey)(self, _cmd, key);
+          }
+
+          __attribute__((constructor))
+          static void VS_InstallHooks(void) {
+              Class cls = [NSClassFromString(@"NSBundle") class];
+              Method m1 = class_getInstanceMethod(cls, @selector(infoDictionary));
+              if (m1) {
+                  gOrigInfoDictionary = method_setImplementation(m1, (IMP)VS_infoDictionary);
+              }
+              Method m2 = class_getInstanceMethod(cls, @selector(objectForInfoDictionaryKey:));
+              if (m2) {
+                  gOrigObjectForKey = method_setImplementation(m2, (IMP)VS_objectForInfoDictionaryKey);
+              }
+          }
+          OBJC
+
+      - name: 编译 dylib
+        run: |
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          xcrun -sdk iphoneos clang -dynamiclib -O2 -arch arm64 \
+            -mios-version-min=14.0 -isysroot "$SDK" -fobjc-arc \
+            -framework Foundation \
+            -install_name @executable_path/VersionSpoof.dylib \
+            -o VersionSpoof.dylib VersionSpoof.m
+          ls -lh VersionSpoof.dylib
+
+      - name: 签名（可选）
+        run: |
+          brew install ldid >/dev/null 2>&1 || true
+          if command -v ldid >/dev/null 2>&1; then ldid -S VersionSpoof.dylib; fi
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: VersionSpoof-dylib
+          path: VersionSpoof.dylib
+          if-no-files-found: error
