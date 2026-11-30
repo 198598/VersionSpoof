@@ -9,8 +9,8 @@ jobs:
           #import <Foundation/Foundation.h>
           #import <objc/runtime.h>
 
-          static NSString *const kFakeShortVersion = @"9.9.9";
-          static NSString *const kFakeBuildVersion = @"999";
+          static NSString *const kFakeShortVersion = @"10.10.2";
+          static NSString *const kFakeBuildVersion = @"10102";
 
           static IMP gOrigInfoDictionary = NULL;
           static IMP gOrigObjectForKey = NULL;
