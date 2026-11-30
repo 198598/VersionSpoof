@@ -3,83 +3,34 @@ jobs:
   b:
     runs-on: macos-15-intel
     steps:
-      - name: 写入源码
-        run: |
+      - run: |
           cat > VersionSpoof.m <<'OBJC'
           #import <Foundation/Foundation.h>
           #import <objc/runtime.h>
-
-          static NSString *const kFakeShortVersion = @"10.10.2";
-          static NSString *const kFakeBuildVersion = @"10102";
-
-          static IMP gOrigInfoDictionary = NULL;
-          static IMP gOrigObjectForKey = NULL;
-
-          static NSBundle *VS_MainBundle(void) {
-              static NSBundle *bundle = nil;
-              static BOOL resolving = NO;
-              if (bundle) return bundle;
-              if (resolving) return nil;
-              resolving = YES;
-              bundle = [NSBundle mainBundle];
-              resolving = NO;
-              return bundle;
-          }
-
-          static NSDictionary *VS_SpoofDictionary(NSDictionary *dict) {
-              if (dict == nil) return nil;
-              NSMutableDictionary *m = [dict mutableCopy];
-              m[@"CFBundleShortVersionString"] = kFakeShortVersion;
-              m[@"CFBundleVersion"] = kFakeBuildVersion;
-              return m;
-          }
-
-          static NSDictionary *VS_infoDictionary(NSBundle *self, SEL _cmd) {
-              NSDictionary *dict = ((NSDictionary *(*)(id, SEL))gOrigInfoDictionary)(self, _cmd);
-              if (self != VS_MainBundle()) return dict;
-              return VS_SpoofDictionary(dict);
-          }
-
-          static id VS_objectForInfoDictionaryKey(NSBundle *self, SEL _cmd, NSString *key) {
-              if (self == VS_MainBundle()) {
-                  if ([key isEqualToString:@"CFBundleShortVersionString"]) return kFakeShortVersion;
-                  if ([key isEqualToString:@"CFBundleVersion"]) return kFakeBuildVersion;
-              }
-              return ((id (*)(id, SEL, NSString *))gOrigObjectForKey)(self, _cmd, key);
-          }
-
-          __attribute__((constructor))
-          static void VS_InstallHooks(void) {
-              Class cls = [NSBundle class];
-              Method m1 = class_getInstanceMethod(cls, @selector(infoDictionary));
-              if (m1) {
-                  gOrigInfoDictionary = method_setImplementation(m1, (IMP)VS_infoDictionary);
-              }
-              Method m2 = class_getInstanceMethod(cls, @selector(objectForInfoDictionaryKey:));
-              if (m2) {
-                  gOrigObjectForKey = method_setImplementation(m2, (IMP)VS_objectForInfoDictionaryKey);
-              }
-          }
+          #import <UIKit/UIKit.h>
+          static NSString *const KS=@"VSShortVersion",*KB=@"VSBuildVersion",*KD=@"10.10.2";
+          static IMP gI,gK;
+          static NSString *T(NSString *s){return s?[s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]:@"";}
+          static NSString *SV(void){NSString *v=T([[NSUserDefaults standardUserDefaults] stringForKey:KS]);return v.length?v:KD;}
+          static NSString *BV(void){NSString *b=T([[NSUserDefaults standardUserDefaults] stringForKey:KB]);return b.length?b:[SV() stringByReplacingOccurrencesOfString:@"." withString:@""];}
+          static NSDictionary *D(NSBundle *s,SEL c){NSDictionary *d=((NSDictionary*(*)(id,SEL))gI)(s,c);if(s!=[NSBundle mainBundle])return d;NSMutableDictionary *m=[d mutableCopy];m[@"CFBundleShortVersionString"]=SV();m[@"CFBundleVersion"]=BV();return m;}
+          static id K(NSBundle *s,SEL c,NSString *k){if(s==[NSBundle mainBundle]){if([k isEqualToString:@"CFBundleShortVersionString"])return SV();if([k isEqualToString:@"CFBundleVersion"])return BV();}return ((id(*)(id,SEL,NSString*))gK)(s,c,k);}
+          static void SC(void);
+          @interface G:NSObject
+          - (void)t:(id)g;
+          @end
+          @implementation G
+          - (void)t:(id)g{SC();}
+          @end
+          static G *g=nil;
+          static UIWindow *W(void){UIApplication *a=[UIApplication sharedApplication];UIWindow *w=a.keyWindow;if(w)return w;for(UIWindow *x in a.windows)if(x.isKeyWindow)return x;return a.windows.firstObject;}
+          static void SC(void){dispatch_async(dispatch_get_main_queue(),^{UIViewController *v=W().rootViewController;while(v.presentedViewController)v=v.presentedViewController;if(!v||[v isKindOfClass:[UIAlertController class]])return;UIAlertController *ac=[UIAlertController alertControllerWithTitle:@"版本伪装" message:[NSString stringWithFormat:@"当前 %@，改完退出 App 重开",SV()] preferredStyle:UIAlertControllerStyleAlert];[ac addTextFieldWithConfigurationHandler:^(UITextField *t){t.text=SV();}];__weak UIAlertController *wk=ac;[ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];[ac addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){NSString *s=T(wk.textFields.firstObject.text);if(!s.length)s=KD;NSUserDefaults *u=[NSUserDefaults standardUserDefaults];[u setObject:s forKey:KS];[u removeObjectForKey:KB];[u synchronize];}]];[v presentViewController:ac animated:YES completion:nil];});}
+          __attribute__((constructor))static void I(void){Class c=[NSBundle class];Method m=class_getInstanceMethod(c,@selector(infoDictionary));if(m)gI=method_setImplementation(m,(IMP)D);m=class_getInstanceMethod(c,@selector(objectForInfoDictionaryKey:));if(m)gK=method_setImplementation(m,(IMP)K);dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1.5*NSEC_PER_SEC)),dispatch_get_main_queue(),^{UIWindow *w=W();if(!w)return;if(!g)g=[G new];UITapGestureRecognizer *r=[[UITapGestureRecognizer alloc]initWithTarget:g action:@selector(t:)];r.numberOfTapsRequired=2;r.numberOfTouchesRequired=3;r.cancelsTouchesInView=NO;[w addGestureRecognizer:r];});}
           OBJC
 
-      - name: 编译 dylib
-        run: |
-          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-          xcrun -sdk iphoneos clang -dynamiclib -O2 -arch arm64 \
-            -mios-version-min=14.0 -isysroot "$SDK" -fobjc-arc \
-            -framework Foundation \
-            -install_name @executable_path/VersionSpoof.dylib \
-            -o VersionSpoof.dylib VersionSpoof.m
-          ls -lh VersionSpoof.dylib
-
-      - name: 签名（可选）
-        run: |
-          brew install ldid >/dev/null 2>&1 || true
-          if command -v ldid >/dev/null 2>&1; then ldid -S VersionSpoof.dylib; fi
-
-      - name: 上传产物
-        uses: actions/upload-artifact@v4
+      - run: SDK=$(xcrun --sdk iphoneos --show-sdk-path); xcrun -sdk iphoneos clang -dynamiclib -O2 -arch arm64 -mios-version-min=14.0 -isysroot "$SDK" -fobjc-arc -framework Foundation -framework UIKit -install_name @executable_path/VersionSpoof.dylib -o VersionSpoof.dylib VersionSpoof.m
+      - run: brew install ldid >/dev/null 2>&1 || true; command -v ldid >/dev/null && ldid -S VersionSpoof.dylib || true
+      - uses: actions/upload-artifact@v4
         with:
           name: VersionSpoof-dylib
           path: VersionSpoof.dylib
-          if-no-files-found: error
